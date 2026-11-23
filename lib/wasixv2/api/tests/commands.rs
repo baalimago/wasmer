@@ -617,6 +617,23 @@ async fn v1_programs_start_commands_with_their_defaults() {
     .await;
 }
 
+/// A machine that has started takes defaults for its commands' files as they are then.
+#[tokio::test]
+async fn v1_defaults_can_be_added_after_the_machine_started() {
+    local(async {
+        let machine = machine_with(&[("main", &wat(V1_EXEC_SHOW)), ("show", &wat(V1_SHOW))]).await;
+        let (_, out) = run_file(&machine, "/bin/main", &["main"]).await;
+        assert_eq!(out, "show user\nA=caller\n");
+        machine
+            .add_wasix1_command_defaults([("show".to_string(), show_defaults())])
+            .await;
+        let (status, out) = run_file(&machine, "/bin/main", &["main"]).await;
+        assert_eq!(out, "shown --main user\nA=caller\nB=default\n");
+        assert_eq!(status.unwrap(), 0);
+    })
+    .await;
+}
+
 /// [`V1_EXEC_SHOW`] with `./show`, which it does not search for.
 const V1_EXEC_RELATIVE: &str = r#"
 (module

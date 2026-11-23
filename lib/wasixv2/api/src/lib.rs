@@ -514,11 +514,27 @@ impl Machine {
         Ok(())
     }
 
+    /// Gives the files `/bin/<name>` and `/usr/bin/<name>` of `commands`, as they are now, their
+    /// [`CommandDefaults`], on a machine that may have started: for commands whose files came
+    /// after the boot, under a mount. A file that already has defaults keeps them.
+    #[cfg(feature = "wasix1")]
+    pub async fn add_wasix1_command_defaults(
+        &self,
+        commands: impl IntoIterator<Item = (String, CommandDefaults)>,
+    ) {
+        self.fill_wasix1_commands(commands.into_iter().collect()).await;
+    }
+
     /// Fills the table of v1 package commands from the names registered, by the files they
     /// name now. Once, at the first process: the root no longer changes then.
     #[cfg(feature = "wasix1")]
     async fn resolve_wasix1_commands(&self) {
         let names = std::mem::take(&mut *self.wasix1.names.lock().unwrap());
+        self.fill_wasix1_commands(names).await;
+    }
+
+    #[cfg(feature = "wasix1")]
+    async fn fill_wasix1_commands(&self, names: Vec<(String, CommandDefaults)>) {
         if names.is_empty() {
             return;
         }
@@ -532,7 +548,7 @@ impl Machine {
             task: 0,
             leases: None,
         };
-        let mut table = wasixv2_wasix1::Commands::default();
+        let mut found = Vec::new();
         for (name, defaults) in names {
             for dir in COMMAND_DIRS {
                 let path = format!("/{dir}/{name}");
@@ -552,10 +568,13 @@ impl Machine {
                     dev: (dev.major, dev.minor),
                     ino: attr.ino,
                 };
-                table.insert(id, defaults.clone());
+                found.push((id, defaults.clone()));
             }
         }
-        *self.wasix1.files.write().unwrap() = table;
+        let mut table = self.wasix1.files.write().unwrap();
+        for (id, defaults) in found {
+            table.insert(id, defaults);
+        }
     }
 
     /// The machine's network namespace, e.g. to [`Net::publish`] a host port to a guest
